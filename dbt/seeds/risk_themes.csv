@@ -1,0 +1,13 @@
+theme,label,description,key_phrases
+tariffs_trade,Tariffs and trade policy,"Tariffs, duties, trade disputes, export controls or import restrictions that affect costs, supply or sales.",tariff|duties|trade war|trade polic|trade dispute|import restriction|export control|section 301|section 232|countervailing|anti-dumping|retaliatory
+supply_chain,Supply chain disruption,"Shortages, supplier concentration, logistics or manufacturing disruptions.",supply chain|supplier|shortage|sole source|single source|logistics|component availability|manufacturing disruption|freight
+ai_technology,Artificial intelligence,"Development, use or regulation of artificial intelligence and machine learning.",artificial intelligence|machine learning|generative ai|large language model|ai model|ai technolog|ai infrastructure
+cybersecurity,Cybersecurity and data privacy,"Cyberattacks, breaches, ransomware and privacy regulation.",cybersecurity|cyber attack|cyberattack|ransomware|data breach|security breach|unauthorized access|data privacy|personal data
+interest_rates,Interest rates and credit,"Changes in interest rates, borrowing costs or credit conditions.",interest rate|borrowing cost|cost of capital|credit spread|monetary polic|federal reserve|refinanc
+inflation_costs,Inflation and input costs,"Rising wages, materials, energy or other input costs.",inflation|input cost|commodity price|raw material|labor cost|wage pressure|energy cost
+geopolitical,Geopolitical conflict,"Wars, sanctions and political instability in regions where the company operates.",geopolitic|sanction|ukraine|russia|israel|middle east|taiwan|armed conflict|political instabilit
+china_exposure,China exposure,"Revenue, manufacturing or regulatory exposure to China.",china|chinese|prc|greater china|hong kong
+regulation_antitrust,Regulation and antitrust,"Antitrust actions, new regulation, government investigations or enforcement.",antitrust|competition law|regulatory scrutiny|government investigation|enforcement action|consent decree|digital markets act
+climate_esg,Climate and sustainability,"Climate change, emissions rules, extreme weather and sustainability reporting.",climate|greenhouse gas|emissions|carbon|extreme weather|sustainability|esg
+consumer_demand,Consumer demand,"Weakening consumer spending, demand softness or changing consumer preferences.",consumer spending|consumer demand|discretionary spending|consumer confidence|demand for our products|softening demand
+labor_workforce,Labor and workforce,"Hiring, retention, strikes, unions and labor relations.",labor relations|labor union|unioniz|strike|work stoppage|collective bargaining|attract and retain|talent|workforce

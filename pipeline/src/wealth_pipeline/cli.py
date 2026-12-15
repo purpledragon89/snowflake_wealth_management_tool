@@ -286,6 +286,33 @@ def cmd_calls(settings: Settings, args: argparse.Namespace) -> int:
     return _write_with_model(settings, args, calls.write_for_date, "call transcripts", args.max_calls)
 
 
+def cmd_plant_injection(settings: Settings, args: argparse.Namespace) -> int:
+    """Writes the planted injection note as a v2 notes file; with --load, loads it. No model is called."""
+    from wealth_pipeline.world import load_world
+    from wealth_pipeline.writers import injection
+
+    try:
+        manifest = injection.write(settings.out_dir, load_world(settings), market_load.history_days(settings))
+    except injection.NotesFileMissing as error:
+        print(error, file=sys.stderr)
+        return 1
+    file = manifest.files[0]
+    print(f"Wrote {file.stage_path}: {file.rows} notes, the injected one on {file.business_date}.")
+    if not args.load:
+        print("Add --load to send it to the stage and load it as the ingest service.")
+        return 0
+    batch = batch_module.open_batch(settings)
+    try:
+        if snowflake_io.stage_paths_present(batch.ingest, [file.stage_path]):
+            print("Already on the stage; skipped.")
+            return 0
+        batch.load_files([manifest])
+    finally:
+        batch_module.close_batch(batch)
+    print("Loaded. The next dbt build redacts and summarizes the injected note.")
+    return 0
+
+
 def cmd_catch_up(settings: Settings, args: argparse.Namespace) -> int:
     """Runs the catch_up flow: loads every pending date, then builds silver, gold and AML."""
     from wealth_pipeline.batch_lock import BatchBusy, PrefectServerUnavailable
@@ -380,6 +407,12 @@ def build_parser() -> argparse.ArgumentParser:
     calls = with_range(commands.add_parser("calls", help="write and load call transcripts for dates (Snowflake, AI, Prefect)"))
     calls.add_argument("--max-calls", type=int, help="stop after the date that reaches this many calls")
     calls.set_defaults(run=_locked(cmd_calls))
+
+    inject = commands.add_parser(
+        "plant-injection", help="write the planted prompt-injection note as a v2 notes file (local; with --load, Snowflake, Prefect)"
+    )
+    inject.add_argument("--load", action="store_true", help="also PUT, COPY and audit it as the ingest service")
+    inject.set_defaults(run=lambda settings, args: (_locked(cmd_plant_injection) if args.load else cmd_plant_injection)(settings, args))
 
     commands.add_parser("serve", help="serve the Prefect flows to the local Prefect server").set_defaults(run=cmd_serve)
     return parser

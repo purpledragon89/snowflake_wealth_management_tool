@@ -1,0 +1,111 @@
+version: 2
+
+# Step 4's AI enrichment (step 4 build plan, steps 2 and 3). The files live in models/ai, but each
+# model sets schema silver: they are silver data, and apply_governance() attaches HOUSEHOLD_ROWS
+# only to SILVER tables. None reads original text, so none marks a pii column.
+models:
+  - name: interaction_summaries
+    description: >-
+      A summary, action items, what the client asked for and key phrases for every note, email and
+      call, from the redacted text only. Each interaction is summarized once.
+    columns:
+      - name: interaction_id
+        description: note:<note_id> or call:<call_id>.
+        data_tests: [unique, not_null]
+      - name: interaction_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [note, call]
+      - name: source_id
+        data_tests: [not_null]
+      - name: household_id
+        description: Carries HOUSEHOLD_ROWS, so only the household's advisors, branch manager and compliance see the row.
+        data_tests: [not_null]
+      - name: client_id
+      - name: advisor_id
+      - name: channel
+        description: The note's channel, or call_ and the call's direction.
+      - name: occurred_at
+        data_tests: [not_null]
+      - name: summary
+        description: At most three sentences. Null means the JSON did not parse.
+        data_tests: [not_null]
+      - name: action_items
+        description: Objects with action, owner and, when the text states one, due_date.
+      - name: client_requests
+      - name: key_phrases
+      - name: response
+        description: AI_COMPLETE's whole response, with show_details.
+      - name: total_tokens
+      - name: model
+      - name: summarized_at
+
+  - name: filing_paragraphs
+    description: >-
+      Every paragraph of Item 1A and Item 7 in each company's two 10-Ks, normalized, hashed,
+      diffed against the prior 10-K and matched to the risk themes' key phrases. No AI.
+    columns:
+      - name: paragraph_id
+        description: adsh:item:line index.
+        data_tests: [unique, not_null]
+      - name: recency
+        description: 1 for the latest 10-K, 2 for the prior.
+      - name: status
+        description: unchanged, edited or new on the latest 10-K; prior on the prior one.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [unchanged, edited, new, prior]
+      - name: closest_prior_paragraph_id
+        description: For a changed paragraph, the prior paragraph sharing the most of its words.
+      - name: closest_prior_overlap
+        description: The share of the paragraph's distinct words, four letters or more, found in that prior paragraph.
+      - name: themes
+        description: The themes whose key phrases the paragraph matches.
+
+  - name: filing_theme_extractions
+    description: >-
+      AI_CLASSIFY's raw answer for each changed, keyword-matched paragraph of a latest 10-K, with
+      the hash of the theme list it was asked with. Each paragraph is classified once per theme list.
+    columns:
+      - name: paragraph_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('filing_paragraphs')
+                field: paragraph_id
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [edited, new]
+      - name: classification
+        data_tests: [not_null]
+
+  - name: filing_theme_confirmed
+    description: Each changed paragraph and each theme it is confirmed for, by keyword and AI_CLASSIFY together.
+
+  - name: filing_theme_summaries
+    description: >-
+      AI_COMPLETE's raw answer for each company, latest 10-K and theme with confirmed new language:
+      key phrases, a one-sentence summary and the paragraphs it cites.
+    columns:
+      - name: input_hash
+        description: MD5 of the paragraph IDs sent, so a theme is summarized again only when they change.
+      - name: response
+        data_tests: [not_null]
+
+  - name: filing_themes
+    description: >-
+      One row per company, latest 10-K and risk theme: present, new language, stage counts, and the
+      summary, key phrases and cited paragraphs. Gold's FILING_RISK_THEMES reads it.
+    columns:
+      - name: ticker
+        data_tests: [not_null]
+      - name: theme
+        data_tests: [not_null]
+      - name: new_language
+        data_tests: [not_null]

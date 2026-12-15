@@ -65,13 +65,22 @@ SELECT IFF(MAX("value") = 'America/Denver',
   'FAIL: the account time zone is ' || COALESCE(MAX("value"), 'unset')) AS result
 FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
+-- Service roles call AI functions from SQL. Business roles use AI only through the agent, so
+-- they hold CORTEX_AGENT_USER instead (changed in step 4; test_step4.sql checks model access).
 SHOW GRANTS OF DATABASE ROLE SNOWFLAKE.CORTEX_USER;
 SELECT IFF(
-    COUNT_IF("grantee_name" IN ('TRANSFORM_SERVICE', 'SEARCH_OWNER', 'DRAFTING_SERVICE',
-                                'ADVISOR', 'BRANCH_MANAGER', 'COMPLIANCE_OFFICER')) = 6
-    AND COUNT_IF("grantee_name" IN ('PUBLIC', 'AML_OFFICER')) = 0,
-  'PASS: CORTEX_USER goes to the six roles that call AI features, not PUBLIC or the AML officer',
+    COUNT_IF("grantee_name" IN ('TRANSFORM_SERVICE', 'SEARCH_OWNER', 'DRAFTING_SERVICE')) = 3
+    AND COUNT_IF("grantee_name" IN ('PUBLIC', 'AML_OFFICER', 'ADVISOR', 'BRANCH_MANAGER', 'COMPLIANCE_OFFICER')) = 0,
+  'PASS: CORTEX_USER goes to the three service roles that call AI functions, not PUBLIC or a business role',
   'FAIL: CORTEX_USER is granted to ' || COALESCE(LISTAGG("grantee_name", ', '), 'no role')) AS result
+FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
+
+SHOW GRANTS OF DATABASE ROLE SNOWFLAKE.CORTEX_AGENT_USER;
+SELECT IFF(
+    COUNT_IF("grantee_name" IN ('ADVISOR', 'BRANCH_MANAGER', 'COMPLIANCE_OFFICER')) = 3
+    AND COUNT_IF("grantee_name" IN ('PUBLIC', 'AML_OFFICER')) = 0,
+  'PASS: CORTEX_AGENT_USER goes to the advisor, branch manager and compliance, not PUBLIC or the AML officer',
+  'FAIL: CORTEX_AGENT_USER is granted to ' || COALESCE(LISTAGG("grantee_name", ', '), 'no role')) AS result
 FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
 -- COPILOT_USER may not exist in every account; if it doesn't, PUBLIC can't hold it.
@@ -138,13 +147,14 @@ FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 -- Roles and users (scripts 01 and 02)
 ------------------------------------------------------------------------------------------
 SHOW GRANTS TO ROLE SYSADMIN;
-SELECT IFF(COUNT(*) = 9,
-  'PASS: all nine custom roles roll up to SYSADMIN',
+SELECT IFF(COUNT(*) = 10,
+  'PASS: all ten custom roles roll up to SYSADMIN',
   'FAIL: only these custom roles roll up to SYSADMIN: ' || COALESCE(LISTAGG("name", ', '), 'none')) AS result
 FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))
 WHERE "granted_on" = 'ROLE' AND "privilege" = 'USAGE'
   AND "name" IN ('ADVISOR', 'BRANCH_MANAGER', 'COMPLIANCE_OFFICER', 'AML_OFFICER',
-                 'INGEST_SERVICE', 'TRANSFORM_SERVICE', 'SEARCH_OWNER', 'DRAFTING_SERVICE', 'REVIEW_APP');
+                 'INGEST_SERVICE', 'TRANSFORM_SERVICE', 'SEARCH_OWNER', 'DRAFTING_SERVICE', 'REVIEW_APP',
+                 'SEARCH_GATE');
 
 SET admin_user = '"' || CURRENT_USER() || '"';
 DESCRIBE USER IDENTIFIER($admin_user);
@@ -898,13 +908,14 @@ END;
 $$;
 
 -- Without CORTEX_USER, Snowflake doesn't resolve AI functions at all, so the call fails as
--- "Unknown function" (error 2139). A misspelled name fails the same way, so this check alone
--- accepts 2139, and the advisor check below makes the identical call, which must succeed.
+-- "Unknown function" (error 2139). A misspelled name fails the same way, so this check accepts
+-- 2139 only because the transform service check below makes the identical call, which must
+-- succeed. The model is the notes model, the one the transform service may use.
 EXECUTE IMMEDIATE $$
 DECLARE
   reply VARCHAR;
 BEGIN
-  SELECT AI_COMPLETE('llama3.1-8b', 'Reply with the word OK.') INTO :reply;
+  SELECT AI_COMPLETE('claude-sonnet-4-5', 'Reply with the word OK.') INTO :reply;
   RETURN 'FAIL: the AML officer called an AI function';
 EXCEPTION
   WHEN OTHER THEN
@@ -944,24 +955,43 @@ SELECT IFF(COUNT(*) = 0,
   'FAIL: on a flags view granted by mistake, an advisor sees ' || COUNT(*) || ' flags') AS result
 FROM WEALTH.AML.ZZ_TEST_FLAGS;
 
--- The same AI call the AML officer was refused. If it succeeds here, the refusal above came
--- from the missing grant, not a misspelled function or a missing model. One short reply costs
--- a tiny fraction of a credit.
+-- Since step 4, advisors use AI only through the agent (CORTEX_AGENT_USER), so the same call is
+-- refused here too, the same way.
 EXECUTE IMMEDIATE $$
 DECLARE
   reply VARCHAR;
 BEGIN
-  SELECT AI_COMPLETE('llama3.1-8b', 'Reply with the word OK.') INTO :reply;
-  RETURN 'PASS: an advisor can call AI functions';
+  SELECT AI_COMPLETE('claude-sonnet-4-5', 'Reply with the word OK.') INTO :reply;
+  RETURN 'FAIL: an advisor called an AI function from SQL';
 EXCEPTION
   WHEN OTHER THEN
-    RETURN 'FAIL: an advisor cannot call AI functions: ' || REPLACE(SQLERRM, '\n', ' ');
+    RETURN IFF((SQLSTATE = '42501' OR SQLCODE IN (2003, 2139)),
+      'PASS: an advisor cannot call AI functions from SQL, only through the agent (' || REPLACE(SQLERRM, '\n', ' ') || ')',
+      'FAIL: calling an AI function as an advisor failed, but not with an access error: ' || SQLCODE || ' (' || SQLSTATE || ') ' || REPLACE(SQLERRM, '\n', ' '));
 END;
 $$;
 
 USE ROLE SYSADMIN;
 REVOKE SELECT ON VIEW WEALTH.AML.ZZ_TEST_FLAGS FROM ROLE ADVISOR;
 REVOKE USAGE ON SCHEMA WEALTH.AML FROM ROLE ADVISOR;
+
+-- The same AI call the AML officer and the advisor were refused. If it succeeds here, those
+-- refusals came from the missing grants, not a misspelled function or a missing model. One
+-- short reply costs a tiny fraction of a credit.
+USE ROLE TRANSFORM_SERVICE;
+USE WAREHOUSE TRANSFORM_WH;
+EXECUTE IMMEDIATE $$
+DECLARE
+  reply VARCHAR;
+BEGIN
+  SELECT AI_COMPLETE('claude-sonnet-4-5', 'Reply with the word OK.') INTO :reply;
+  RETURN 'PASS: the transform service can call AI functions with its model';
+EXCEPTION
+  WHEN OTHER THEN
+    RETURN 'FAIL: the transform service cannot call AI functions: ' || REPLACE(SQLERRM, '\n', ' ');
+END;
+$$;
+USE ROLE SYSADMIN;
 
 ------------------------------------------------------------------------------------------
 -- Service roles in AI and APP (scripts 06 and 07)

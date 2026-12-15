@@ -80,10 +80,15 @@ ALTER FILE FORMAT GOVERNANCE.ACCESS.MAPPINGS_CSV SET
   COMMENT = 'Access mapping CSVs with a header row';
 
 -- The households the current user may see, and the scope each comes from. A scope applies
--- only when the user's mapping and a role in the session agree. Inside the review app the
--- session holds REVIEW_APP, the app owner's role, so the app's scope rests on the mapping and
--- on who may open the app. The masking functions read the advisor scope to tell an
--- advisor's own clients from the rest of their branch.
+-- only when the user's mapping and a role in the session agree. Two owner's-rights surfaces
+-- are the exception, because inside them Snowflake reports the owner's role, not the caller's:
+--   * the review app, whose session holds REVIEW_APP;
+--   * the client search gate, AI.SEARCH_CLIENT_DOCUMENTS, which runs as SEARCH_GATE. The step 4
+--     probe showed CURRENT_USER() is the caller inside it, and IS_ROLE_IN_SESSION() sees only
+--     the owner's role.
+-- Their scope rests on the mapping and on who may open the app or call the gate. The masking
+-- functions read the advisor scope to tell an advisor's own clients from the rest of their
+-- branch.
 -- The associate scope is designed but not built, so it isn't here.
 CREATE OR REPLACE SECURE VIEW GOVERNANCE.ACCESS.MY_HOUSEHOLDS
   COPY GRANTS
@@ -99,7 +104,7 @@ SELECT ah.household_id, 'advisor' AS scope
 FROM me
 JOIN GOVERNANCE.ACCESS.ADVISOR_HOUSEHOLD AS ah ON ah.advisor_id = me.advisor_id
 WHERE me.person_type = 'advisor'
-  AND (IS_ROLE_IN_SESSION('ADVISOR') OR IS_ROLE_IN_SESSION('REVIEW_APP'))
+  AND (IS_ROLE_IN_SESSION('ADVISOR') OR IS_ROLE_IN_SESSION('REVIEW_APP') OR IS_ROLE_IN_SESSION('SEARCH_GATE'))
 UNION
 -- Branch: every household of every advisor in the branch
 SELECT ah.household_id, 'branch' AS scope
@@ -107,13 +112,14 @@ FROM me
 JOIN GOVERNANCE.ACCESS.ADVISOR_BRANCH AS ab ON ab.branch_id = me.branch_id
 JOIN GOVERNANCE.ACCESS.ADVISOR_HOUSEHOLD AS ah ON ah.advisor_id = ab.advisor_id
 WHERE me.person_type = 'branch_manager'
-  AND (IS_ROLE_IN_SESSION('BRANCH_MANAGER') OR IS_ROLE_IN_SESSION('REVIEW_APP'))
+  AND (IS_ROLE_IN_SESSION('BRANCH_MANAGER') OR IS_ROLE_IN_SESSION('REVIEW_APP') OR IS_ROLE_IN_SESSION('SEARCH_GATE'))
 UNION
--- Firm: every household, for compliance and for the AML officer
+-- Firm: every household, for compliance and for the AML officer. Through the search gate, for
+-- compliance only: the AML officer has no agent and can't call the gate.
 SELECT ah.household_id, 'firm' AS scope
 FROM me
 CROSS JOIN GOVERNANCE.ACCESS.ADVISOR_HOUSEHOLD AS ah
-WHERE (me.person_type = 'compliance'  AND IS_ROLE_IN_SESSION('COMPLIANCE_OFFICER'))
+WHERE (me.person_type = 'compliance'  AND (IS_ROLE_IN_SESSION('COMPLIANCE_OFFICER') OR IS_ROLE_IN_SESSION('SEARCH_GATE')))
    OR (me.person_type = 'aml_officer' AND IS_ROLE_IN_SESSION('AML_OFFICER'));
 
 ------------------------------------------------------------------------------------------
@@ -444,6 +450,12 @@ GRANT APPLY ON TAG GOVERNANCE.TAGS.PII         TO ROLE SYSADMIN;
 GRANT APPLY ON TAG GOVERNANCE.TAGS.COST_CENTER TO ROLE SYSADMIN;
 GRANT APPLY ON ROW ACCESS POLICY GOVERNANCE.POLICIES.HOUSEHOLD_ROWS TO ROLE SYSADMIN;
 GRANT APPLY ON ROW ACCESS POLICY GOVERNANCE.POLICIES.AML_ONLY       TO ROLE SYSADMIN;
+
+-- The client search gate reads the caller's households, and nothing else in GOVERNANCE. It's
+-- not exempt from any policy.
+GRANT USAGE ON DATABASE GOVERNANCE TO ROLE SEARCH_GATE;
+GRANT USAGE ON SCHEMA GOVERNANCE.ACCESS TO ROLE SEARCH_GATE;
+GRANT SELECT ON VIEW GOVERNANCE.ACCESS.MY_HOUSEHOLDS TO ROLE SEARCH_GATE;
 
 -- Compliance reads the audit views.
 GRANT USAGE ON DATABASE GOVERNANCE TO ROLE COMPLIANCE_OFFICER;

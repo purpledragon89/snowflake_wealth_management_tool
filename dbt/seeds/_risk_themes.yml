@@ -1,0 +1,29 @@
+version: 2
+
+# The risk themes the filing theme pass looks for (step 4 build plan, step 3; AI layer plan,
+# Decision 5). Each theme's key phrases are matched, case-folded, at the start of a word, so
+# "tariff" matches "tariffs" and "trade polic" matches "trade policy" and "trade policies". A
+# changed paragraph that matches no phrase never reaches a model. Reviewed by hand before any run:
+# changing a phrase costs no model call for paragraphs already classified.
+seeds:
+  - name: risk_themes
+    description: The risk themes the filing theme pass looks for, with the phrases that make a paragraph a candidate.
+    config:
+      column_types:
+        theme: varchar
+        label: varchar
+        description: varchar
+        key_phrases: varchar
+    columns:
+      - name: theme
+        description: The theme's ID, as FILING_THEMES and gold's FILING_RISK_THEMES carry it.
+        data_tests: [unique, not_null]
+      - name: label
+        description: The theme's name as AI_CLASSIFY and the assistant see it.
+        data_tests: [unique, not_null]
+      - name: description
+        description: What the theme covers, given to AI_CLASSIFY with the label.
+        data_tests: [not_null]
+      - name: key_phrases
+        description: Phrases separated by |, lower case, each matched at the start of a word.
+        data_tests: [not_null]

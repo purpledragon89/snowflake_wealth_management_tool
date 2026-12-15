@@ -19,6 +19,7 @@ CREATE ROLE IF NOT EXISTS TRANSFORM_SERVICE  COMMENT = 'dbt: reads bronze, build
 CREATE ROLE IF NOT EXISTS SEARCH_OWNER       COMMENT = 'Owns the Cortex Search services';
 CREATE ROLE IF NOT EXISTS DRAFTING_SERVICE   COMMENT = 'Owns the task that drafts outreach when an alert fires';
 CREATE ROLE IF NOT EXISTS REVIEW_APP         COMMENT = 'Owns the review-queue Streamlit app. No user signs in with it.';
+CREATE ROLE IF NOT EXISTS SEARCH_GATE        COMMENT = 'Owns the client-search gate procedure, the only way into client documents search. No user signs in with it.';
 
 -- Every custom role rolls up to SYSADMIN, for the sake of project setup. Because the policies
 -- count inherited roles, SYSADMIN sees every row and value unmasked (README: Roles).
@@ -31,6 +32,7 @@ GRANT ROLE TRANSFORM_SERVICE  TO ROLE SYSADMIN;
 GRANT ROLE SEARCH_OWNER       TO ROLE SYSADMIN;
 GRANT ROLE DRAFTING_SERVICE   TO ROLE SYSADMIN;
 GRANT ROLE REVIEW_APP         TO ROLE SYSADMIN;
+GRANT ROLE SEARCH_GATE        TO ROLE SYSADMIN;
 
 -- Users: CREATE adds a missing user, and ALTER puts every setting back to what is written
 -- here, so a rerun applies any edit.
